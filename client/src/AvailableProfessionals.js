@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import  "./App.css";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
   FaArrowLeft,
   FaPhone,
@@ -62,6 +62,12 @@ const AvailableProfessionals = ({
 const { viewerType: urlViewerType } = useParams();
 const viewerType = urlViewerType || "owner";
 
+// 1. URL query params se payment status aur unlocked chefId padhna
+const [searchParams] = useSearchParams();
+const paymentStatus = searchParams.get("payment");
+const unlockedChefIdFromUrl = searchParams.get("chefId");
+const [highlightedChefId, setHighlightedChefId] = useState(null);
+
 //  Dummy Data Hata Diya aur Fallback Array [] laga diya mene
     const professionals = externalProfessionals || [];
 
@@ -71,7 +77,7 @@ const viewerType = urlViewerType || "owner";
     const [selectedLocation, setSelectedLocation] = useState("all");
 
     // Purana wala hatao aur sirf ye likho:
-const unlockedContacts = externalUnlocked || [];
+    const unlockedContacts = externalUnlocked || [];
 
     // Purana useMemo wala roles hata do aur ye likho:
     const roles = ["all", "Chef", "Helper"];
@@ -107,6 +113,30 @@ const unlockedContacts = externalUnlocked || [];
 
         return matchesSearch && matchesRole && matchesExperience && matchesLocation;
     });
+
+    // 2. Payment success hone par unlocked chef ke card par auto-scroll aur highlight
+    useEffect(() => {
+        if (paymentStatus === "success" && unlockedChefIdFromUrl) {
+            setHighlightedChefId(String(unlockedChefIdFromUrl));
+
+            const timer = setTimeout(() => {
+                const targetEl = document.getElementById(`chef-card-${unlockedChefIdFromUrl}`);
+                if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+
+            }, 300);
+
+            const highlightTimer = setTimeout(() => {
+                setHighlightedChefId(null);
+           }, 5000);
+
+           return () => {
+            clearTimeout(timer);
+            clearTimeout(highlightTimer);
+           };
+        }
+    }, [paymentStatus, unlockedChefIdFromUrl, filteredProfessionals.length]);
 
     const isContactUnlocked = (professionalId) => {
     if (!unlockedContacts || !Array.isArray(unlockedContacts)) return false;
@@ -161,6 +191,21 @@ const unlockedContacts = externalUnlocked || [];
     </header>
 
     <main className="ap-container">
+     {/* 3. Payment success banner */}
+     {paymentStatus === "success" && viewerType === "owner" && (
+        <div
+        style={{
+            backgroundColor: "#dcfce7",
+            border: "1px solid #16a34a",
+            color: "#14532d",
+            padding: "12px 16px",
+            borderRadius: "8px",
+            marginBottom: "16px",
+            fontWeight: "500"
+            }} >
+         Payment successful! Contact details unlocked—scroll down to view or connect directly.
+            </div>
+         )}
     <section className="ap-top ap-top--figma">
  <div className="ap-top-left">
     <h2 className="ap-title">{pageTitle}</h2>
@@ -221,13 +266,25 @@ const unlockedContacts = externalUnlocked || [];
                             const unlocked = isContactUnlocked(profId);
                             const myProfile = isCurrentChef(profId);
 
+                            // 4. Highlight check har card ke liye
+                            const isHighlighted = highlightedChefId && String(profId) === String(highlightedChefId);
+
                             //  1. बायो को छोटा करने का लॉजिक (Max 150 characters)
                             const truncatedBio = professional.bio && professional.bio.length > 150
                             ? professional.bio.substring(0, 150) + "..."
                             : professional.bio || "No bio available."; //  Fallback bio
 
                             return(
-                                <article className={`ap-card ${myProfile ? "ap-card--mine" : ""}`} key={profId}> 
+                                <article id={`chef-card-${profId}`} className={`ap-card ${myProfile ? "ap-card--mine" : ""}`}
+                                style={
+                                    isHighlighted
+                                    ?{
+                                        border: "2px solid #16a34a",
+                                        boxShadow: "0 0 0 4px rgba(22, 163, 74, 0.15)"
+                                       }
+                                     : undefined
+                                }
+                                key={profId}> 
                                     <div className="ap-card-left">
                                         {/* 3. AVATAR INITIAL FALLBACK (CHANGE HERE) */}
                                        {/* Mix Logic: Pravatar ko block karo AUR error ko handle karo */}
