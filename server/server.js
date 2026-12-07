@@ -726,10 +726,10 @@ app.get('/api/status', (req, res) => {
                 }
             }
             
-            return res.redirect(`https://sahaayaksolution.in/ownerdashboard?payment=success&chefId=${chefId}`);
+            return res.redirect(`https://sahaayaksolution.in/professionals/owner?payment=success&chefId=${chefId}`);
         } else {
             console.log("PayU Payment Failed or Cancelled");
-            return res.redirect(`https://sahaayaksolution.in/ownerdashboard?payment=failed`);
+            return res.redirect(`https://sahaayaksolution.in/professionals/owner?payment=failed`);
         }
 
     } catch (error) {
