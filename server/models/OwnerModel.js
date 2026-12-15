@@ -32,7 +32,10 @@ const OwnerSchema = new mongoose.Schema({
             type: Date,
             default: Date.now
             }
-          }]
+          }],
+      resetOtpHash: { type: String },
+      resetOtpExpiry: { type: Date },
+      resetOtpAttempts: { type: Number, default: 0 }
     }, { timestamps: true });
 
 module.exports = mongoose.model('Owner', OwnerSchema);

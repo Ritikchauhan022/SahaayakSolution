@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import { FaArrowLeft, FaBuilding, FaUserTie, FaEye, FaEyeSlash } from "react-icons/fa";
+import { FaArrowLeft, FaBuilding, FaUserTie, FaEye, FaEyeSlash, FaTimes } from "react-icons/fa";
 import { useLocation, useNavigate } from 'react-router-dom';
 import  "./App.css";
 
@@ -30,6 +30,20 @@ function LoginSignup(props){
     // const [showconfirmPassword, setShowConfirmPassword ] = useState(false);
     const [error, setError] = useState("");
 
+// ---------------- FORGOT PASSWORD STATES ----------------
+const [showForgotModal, setShowForgotModal] = useState(false);
+// steps: 'contact' | 'otp' | 'reset'
+const [fpStep, setFpStep] = useState("contact");
+const [channel, setChannel] = useState("phone"); // 'phone' | 'email'
+const [contactValue, setContactValue] = useState("");
+const [otp, setOtp] = useState("");
+const [newPassword, setNewPassword] = useState("");
+const [confirmPassword, setConfirmPassword] = useState("");
+const [showNewPassword, setShowNewPassword] = useState(false);
+const [fpLoading, setFpLoading] = useState(false);
+const [fpError, setFpError] = useState("");
+const [fpInfo, setFpInfo] = useState("");
+
 // Back button functionality 
     const handleBack = () => {
         if (onBack) {
@@ -47,7 +61,7 @@ function LoginSignup(props){
             desc: "Discover and connect with talented bakery professionals",
             color: "#2d7dff",
             icon: <FaBuilding size={28} color="#fff"/>,
-    // App.js route use kiya yha ab signup click going OwnerInformation page: /ownerinfo (OwnerInformation)
+// App.js route use kiya yha ab signup click going OwnerInformation page: /ownerinfo (OwnerInformation)
             signupPath: "/ownerinfo",
         },
 
@@ -56,12 +70,12 @@ function LoginSignup(props){
             desc: "Connect with bakery owners and showcase your expertise",
             color: "#ff7d47",
             icon: <FaUserTie size={28} color="#fff" />,
-    // App.js route use kiya yha ab signup click going BasicInformation page: /basicinfo (BasicInformation)
+// App.js route use kiya yha ab signup click going BasicInformation page: /basicinfo (BasicInformation)
             signupPath: "/basicinfo",
         },
     };
 
-    const config = userTypeConfig[userTypeFromState];
+    const config = userTypeConfig[userTypeFromState] || userTypeConfig.chef;
 
     // ---------------- LOGIN SUBMIT ---------------
     // Identifier Logic->hum input field ka naam Email se badalker Email or Phone kr dege 
@@ -81,7 +95,7 @@ function LoginSignup(props){
              body: JSON.stringify({
                 identifier: loginForm.identifier,
                 password: loginForm.password,
-                // userTypeFromState ye btata hai ki user kis page per hai chef  ya owner 
+                // userTypeFromState ye btata hai ki user kis page per hai chef ya owner 
                 expectedRole: userTypeFromState // 'chef' ya 'owner' // jab me login kru to owner ke data se owner pe or chef ke data se chef per login 
              }),
          });
@@ -94,7 +108,7 @@ function LoginSignup(props){
         // अगर लॉगिन सफल रहा
         setSuccessMessage(`Login Successful as ${userType}! Redirecting...`);
           
-        const storageIdentifier = userData.phone || userData.email;
+        const storageIdentifier = userData?.phone || userData?.email || loginForm.identifier;
         // डेटा को LocalStorage(memory) में डाल दें ताकि रिफ्रेश वाली समस्या खत्म हो जाए
         // 2. LocalStorage mein data aur TYPE save karein
        localStorage.setItem("userPhone", storageIdentifier);
@@ -133,8 +147,163 @@ function LoginSignup(props){
         navigate(config.signupPath, { state: { userType: userTypeFromState } });
     };
 
+    // ---------------- FORGOT PASSWORD HANDLERS ----------------
+    const openForgotModal = () => {
+        setError("");
+        setSuccessMessage("");
+        setFpError("");
+        setFpInfo("");
+        setFpStep("contact");
+        setChannel("phone");
+        setContactValue("");
+        setOtp("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setShowForgotModal(true);
+    };
 
-    return (
+    const closeForgotModal = () => {
+        setShowForgotModal(false);
+        setFpError("");
+        setFpInfo("");
+        setFpLoading(false);
+    };
+
+    const handleSendOtp = async (e) => {
+        e.preventDefault();
+        setFpError("");
+        setFpInfo("");
+
+        const trimmed = contactValue.trim();
+        if (!trimmed) {
+          return setFpError(
+            channel === "email"
+            ? "Please enter your registered email address."
+            : "Please enter your registered phone number."
+          );
+        }
+
+        if (channel === "email" && !trimmed.includes("@")) {
+            return setFpError("Please enter a valid email address.");
+       }
+
+       if (channel === "phone") {
+        const digitsOnly = trimmed.replace(/\D/g, "");
+        if (digitsOnly.length < 10) {
+            return setFpError("Please enter a valid phone number.");
+        }
+       }
+
+       setFpLoading(true);
+       try {
+        const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password/send-otp`, {
+           method: "POST",
+           headers: { "Content-Type": "application/json" },
+           body: JSON.stringify({
+            role: userTypeFromState, // 'owner' | 'chef'
+            channel, // 'phone' | 'email'
+            contact: trimmed,
+          }),
+       });
+
+       const data = await res.json();
+       if (res.ok) {
+        setFpInfo(
+         data.message ||
+           `OTP sent via ${channel === "email" ? "Email" : "SMS"}. Please check and enter it below.`);
+        setFpStep("otp");
+     } else {
+       setFpError(data.message || "Could not send OTP. Please try again.");
+     }
+   } catch (err) {
+     console.error("Send OTP Error:", err);
+     setFpError("Network error while sending OTP.");
+  } finally {
+    setFpLoading(false);
+  }
+};
+
+const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setFpError("");
+    setFpInfo("");
+
+    if (!otp.trim() || otp.trim().length < 4) {
+        return setFpError("Please enter the OTP sent to you.");
+    }
+
+    setFpLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password/verify-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+           role: userTypeFromState,
+           channel,
+           contact: contactValue.trim(),
+           otp: otp.trim(),
+        }),
+     });
+
+     const data = await res.json();
+     if (res.ok) {
+        setFpInfo("OTP verified! Now set your new password.");
+        setFpStep("reset");
+     } else {
+        setFpError(data.message || "Invalid or expired OTP.");
+    }
+} catch (err) {
+    console.error("Verify OTP Error:", err);
+    setFpError("Network error while verifying OTP.");
+} finally {
+    setFpLoading(false);
+   }
+};
+
+const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setFpError("");
+    setFpInfo("");
+
+    if (!newPassword || newPassword.length < 6) {
+        return setFpError("Password must be at least 6 characters long.");
+       }
+       if (newPassword !== confirmPassword) {
+        return setFpError("New password and confirm password do not match.");
+       }
+
+       setFpLoading(true);
+       try {
+        const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password/reset`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                role: userTypeFromState,
+                channel,
+                contact: contactValue.trim(),
+                otp: otp.trim(),
+                newPassword,
+            }),
+        });
+
+const data = await res.json();
+if (res.ok) {
+    setShowForgotModal(false);
+    setError("");
+    setSuccessMessage("Password updated successfully! You can now log in with your new password.");
+} else {
+    setFpError(data.message || "Failed to reset password.");
+  }
+} catch (err) {
+    console.error("Reset Password Error:", err);
+    setFpError("Network error while resetting password.");
+} finally {
+    setFpLoading(false);
+  }
+};
+
+
+ return (
         <div className="ls-container">
 
              {/* === HEADER === */}
@@ -195,15 +364,223 @@ function LoginSignup(props){
                                 {showPassword ? <FaEyeSlash /> : <FaEye />}
                             </span>
                         </div>    
+
+                        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "12px" }}>
+                            <button
+                            type="button"
+                            onClick={openForgotModal}
+                            style={{
+                                background: "none",
+                                border: "none",
+                                color: config.color,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                                padding: 0,
+                                fontSize: "0.9rem",
+                            }}
+                            >
+                                Forgot Password?
+                            </button>
+                        </div>
                         <button className="ls-submit-btn">Login</button>           
                     </form>
-                 )}
-
-                
+                 )}  
               </div>
 
-        </div>
-    );
+              {/* === FORGOT PASSWORD MODAL === */}
+              {showForgotModal && (
+                <div
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    background: "rgba(0,0,0,0.55)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    zIndex: 999,
+                    padding: "16px",
+                  }}
+                >
+                  <div
+                    style={{
+                        background: "#fff",
+                        borderRadius: "12px",
+                        width: "100%",
+                        maxWidth: "420px",
+                        padding: "24px",
+                        position: "relative",
+                        boxShadow: "0 12px 30px rgba(0,0,0,0.2)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={closeForgotModal}
+                      aria-label="Close"
+                      style={{
+                        position: "absolute",
+                        top: "14px",
+                        right: "14px",
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        fontSize: "1.1rem",
+                        color: "#555",
+                      }}
+                    >
+                        <FaTimes />
+                 </button>
+
+                 <h3 style={{ marginTop: 0, marginBottom: "6px" }}>
+                    Reset {config.title} Password
+                 </h3>
+                 <p style={{ fontSize: "0.88rem", color: "#555", marginTop: 0, marginBottom: "14px" }}>
+                    Please select the same <strong>Phone Number</strong> or <strong>Email</strong> that you used
+                    when creating your profile.
+                  </p>
+
+                  {fpError && (
+                    <div className="ls-error" style={{ marginBottom: "12px" }}>
+                        {fpError}
+                    </div>
+                  )}
+                  {fpInfo && (
+                    <div className="ls-success" style={{ marginBottom: "12px" }}>
+                        {fpInfo}
+                    </div>
+                  )}
+
+                  {fpStep === "contact" && (
+                    <form onSubmit={handleSendOtp} className="ls-form">
+                        <label style={{ marginBottom: "6px" }}>Receive OTP via</label>
+                       <div style={{ display: "flex", gap: "10px", marginBottom: "14px" }}>
+                        <button
+                           type="button"
+                           onClick={() => {
+                            setChannel("phone");
+                            setFpError("");
+                           }}
+                           style={{
+                            flex: 1,
+                            padding: "10px",
+                            borderRadius: "8px",
+                            border: channel === "phone" ? `2px solid ${config.color}` : "1px solid #ccc",
+                            background: channel === "phone" ? "#f4f8ff" : "#fff",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                           }}
+                        >
+                            Phone (SMS)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChannel("email");
+                            setFpError("");
+                          }}
+                           style={{
+                            flex: 1,
+                            padding: "10px",
+                            borderRadius: "8px",
+                            border: channel === "email" ? `2px solid ${config.color}` : "1px solid #ccc",
+                            background: channel === "email" ? "#f4f8ff" : "#fff",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                           }}
+                        >
+                            Email
+                        </button>
+                      </div>
+
+                     <label>
+                        {channel === "email" ? "Registered Email Address" : "Registered Phone Number"}
+                     </label>
+                     <input
+                       type={channel === "email" ? "email" : "tel"}
+                       placeholder={
+                        channel === "email"
+                        ? "Enter your registered email"
+                        : "Enter your registered phone number"
+                     }
+                     value={contactValue}
+                     onChange={(e) => setContactValue(e.target.value)}
+                 />
+                 <button type="submit" className="ls-submit-btn" disabled={fpLoading}>
+                    {fpLoading ? "Sending OTP..." : "Send OTP"}
+                 </button>
+             </form>
+         )}
+
+          {fpStep === "otp" && (
+            <form onSubmit={handleVerifyOtp} className="ls-form">
+                <label>Enter 6-Digit OTP</label>
+                <input
+                   type="text"
+                   maxLength={6}
+                   placeholder="Enter OTP"
+                   value={otp}
+                   onChange={(e) => setOtp(e.target.value)}
+                />
+
+                <button type="submit" className="ls-submit-btn" disabled={fpLoading}>
+                    {fpLoading ? "Verifying..." : "Verify OTP"}
+                </button>
+
+                <button
+                   type="button"
+                   onClick={() => {
+                    setFpStep("contact");
+                    setFpError("");
+                    setFpInfo("");
+                  }}
+                  style={{
+                    marginTop: "10px",
+                    width: "100%",
+                    background: "transparent",
+                    border: "none",
+                    color: "#555",
+                    cursor: "pointer",
+                    textDecoration: "underline",
+                  }}
+                >
+                  Change Email / Phone or Option
+                </button>
+            </form>
+          )}
+
+           {fpStep === "reset" && (
+            <form onSubmit={handleResetPassword} className="ls-form">
+                <label>New Password (min 6 characters)</label>
+                <div className="ls-password-box">
+                    <input
+                       type={showNewPassword ? "text" : "password"}
+                       placeholder="Enter new password"
+                       value={newPassword}
+                       onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    <span onClick={() => setShowNewPassword(!showNewPassword)}>
+                        {showNewPassword ? <FaEyeSlash /> : <FaEye />}
+                    </span>
+                </div>
+
+                <label>Confirm New Password</label>
+                <input
+                   type="password"
+                   placeholder="Re-enter new password"
+                   value={confirmPassword}
+                   onChange={(e) => setConfirmPassword(e.target.value)}
+                 />
+
+                 <button type="submit" className="ls-submit-btn" disabled={fpLoading}>
+                    {fpLoading ? "Updating Password..." : "Update Password"}
+                 </button>
+             </form>
+           )}
+
+          </div>
+       </div>
+      )}
+   </div>
+  );
 }
 
 export default LoginSignup;

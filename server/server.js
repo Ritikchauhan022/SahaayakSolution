@@ -10,6 +10,7 @@ const cloudinary = require('cloudinary').v2; // 👈 Add this
 const { CloudinaryStorage } = require('multer-storage-cloudinary'); // 👈 Add this
 const bcrypt = require('bcrypt');
 const crypto = require("crypto");
+const nodemailer = require('nodemailer');
 
 // ChefModel और OwnerModel को इम्पोर्ट kra
 const Chef = require('./models/ChefModel');
@@ -737,6 +738,290 @@ app.get('/api/status', (req, res) => {
         res.status(500).send("Payment Verification Error");
     }
  });
+
+ // --- FORGOT PASSWORD HELPERS & ROUTES (OWNER & CHEF) ---
+ const otpTransporter =
+   process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+     ? nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT || 587),
+        secure: Number(process.env.SMTP_PORT) === 465,
+        auth: {
+            user: process.env.SMTP_USER,
+            pass: process.env.SMTP_PASS,
+        },
+      })
+    : null;
+
+function hashOtpValue(otp) {
+    return crypto.createHash("sha256").update(String(otp)).digest("hex");
+}
+
+function generateSixDigitOtp() {
+    return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+async function sendEmailOtp(toEmail, otp, role) {
+    if (!otpTransporter) {
+       console.log(`[DEV EMAIL OTP] Role: ${role} | To: ${toEmail} | OTP: ${otp}`);
+        return;
+    }
+
+await otpTransporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: toEmail,
+    subject: "Sahaayak Solution - Password Reset OTP",
+    text: `Your OTP to reset your ${role} account password is ${otp}. It is valid for 10 minutes. Do not share this OTP with anyone.`,
+  })
+}
+
+function formatIndianPhone(phone) {
+    const digitsOnly = String(phone || "").replace(/\D/g, "");
+    if (digitsOnly.length === 10) {
+        return `+91${digitsOnly}`;
+    }
+    if (digitsOnly.length === 12 && digitsOnly.startsWith("91")) {
+        return `+${digitsOnly}`;
+    }
+    return String(phone || "").trim();
+}
+
+async function sendSmsOtp(phone, otp, role) {
+    const apiKey = process.env.STARTMESSAGING_API_KEY;
+    if (!apiKey) {
+        throw new Error("STARTMESSAGING_API_KEY is missing in .env");
+    }
+
+const formattedPhone = formatIndianPhone(phone);
+
+const response = await fetch("https://api.startmessaging.com/otp/send", {
+    method: "POST",
+    headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": apiKey,
+    },
+    body: JSON.stringify({
+        phoneNumber: formattedPhone,
+        variables: {
+            otp: String(otp),
+        },
+    }),
+});
+
+const data = await response.json().catch(() => ({}));
+
+if (!response.ok) {
+    const err = new Error(
+        data?.error?.message || data?.message || `StartMessaging OTP failed (${response.status})`
+    );
+    err.code = data?.error?.code;
+    err.status = response.status;
+    throw err;
+}
+
+console.log(`[STARTMESSAGING SMS OTP SENT] Role: ${role} | Phone: ${formattedPhone}`);
+return data;
+}
+
+function getModelByRole(role) {
+    if (role === "owner") return Owner;
+    if (role === "chef") return Chef;
+    return null;
+}
+
+// 1. Send OTP (Email or Phone/SMS)
+app.post("/api/auth/forgot-password/send-otp", async (req, res) => {
+    try {
+        const { role, channel, contact } = req.body;
+        const Model = getModelByRole(role);
+
+        if (!Model) {
+            return res.status(400).json({ message: "Invalid account role selected." });
+        }
+        if (!["email", "phone"].includes(channel)) {
+            return res.status(400).json({ message: "Please select either Phone (SMS) or Email." });
+        }
+        if (!contact || !String(contact).trim()) {
+            return res.status(400).json({ message: "Please enter your registered contact detail." });
+        }
+
+      const cleanContact = String(contact).trim();
+
+      if (channel === "email") {
+        const normalizedEmail = cleanContact.toLowerCase();
+        const user = await Model.findOne({ email: normalizedEmail });
+
+        if (!user) {
+            return res.status(404).json({
+                message: "No account found with this email. If you didn't add an email during signup, please select Phone (SMS) and enter your registered phone number.",
+            });
+        }
+
+        if (!user.email) {
+            return res.status(400).json({
+                message: "You did not add an email when creating your profile. Please select Phone (SMS) so OTP can be sent to your phone number.",
+            });
+        }
+
+        const otp = generateSixDigitOtp();
+        user.resetOtpHash = hashOtpValue(otp);
+        user.resetOtpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+        user.resetOtpAttempts = 0;
+        await user.save();
+
+        await sendEmailOtp(user.email, otp, role);
+
+        return res.status(200).json({
+            message: "OTP sent to your registered email address. Valid for 10 minutes.",
+         });
+        }
+
+      // channel === "phone"
+      const normalizedPhone = cleanContact.replace(/\D/g, "");
+      const user = await Model.findOne({ phone: normalizedPhone });
+
+      if (!user) {
+        return res.status(404).json({
+            message: "No account found with this phone number for the selected role.",
+        });
+      }
+
+      const otp = generateSixDigitOtp();
+      user.resetOtpHash = hashOtpValue(otp);
+      user.resetOtpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+      user.resetOtpAttempts = 0;
+      await user.save();
+
+      await sendSmsOtp(user.phone, otp, role);
+      return res.status(200).json({
+        message: "OTP sent via SMS to your registered phone number. Valid for 10 minutes.",
+     });
+    } catch (err) {
+      console.error("Forgot Password Send OTP Error:", err);
+      if (err.code === "RATE_LIMIT_EXCEEDED" || err.status === 429) {
+        return res.status(429).json({
+          message: "Too many OTP requests on this number. Please wait 5 minutes and try again.",
+        });
+    }
+      return res.status(500).json({ message: "Failed to send OTP. Please try again." });
+    }
+  });
+
+  // 2. Verify OTP
+  app.post("/api/auth/forgot-password/verify-otp", async (req, res) => {
+    try {
+        const { role, channel, contact, otp } = req.body;
+        const Model = getModelByRole(role);
+
+        if (!Model || !contact || !otp) {
+            return res.status(400).json({ message: "Role, contact, and OTP are required." });
+        }
+
+        const cleanContact = String(contact).trim();
+        const query =
+        channel === "email"
+        ? { email: cleanContact.toLowerCase() }
+        : { phone: cleanContact.replace(/\D/g, "") };
+
+        const user = await Model.findOne(query);
+        if (!user || !user.resetOtpHash || !user.resetOtpExpiry) {
+            return res.status(400).json({ message: "No active OTP request found. Please request a new OTP." });
+        }
+
+        if (new Date() > new Date(user.resetOtpExpiry)) {
+            user.resetOtpHash = undefined;
+            user.resetOtpExpiry = undefined;
+            user.resetOtpAttempts = 0;
+            await user.save();
+            return res.status(400).json({ message: "OTP has expired. Please request a new OTP." });
+        }
+
+        if (user.resetOtpAttempts >= 5) {
+            return res.status(429).json({
+                message: "Too many incorrect OTP attempts. Please request a new OTP.",
+            });
+        }
+
+        const incomingHash = hashOtpValue(String(otp).trim());
+        if (incomingHash !== user.resetOtpHash) {
+            user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1;
+            await user.save();
+            const remaining = Math.max(0, 5 - user.resetOtpAttempts);
+            return res.status(400).json({
+                message: `Invalid OTP. ${remaining} attempt(s) remaining.`,
+            });
+        }
+
+        return res.status(200).json({ message: "OTP verified successfully." });
+    } catch (err) {
+        console.error("Forgot Password Verify OTP Error:", err);
+        return res.status(500).json({ message: "Failed to verify OTP." });
+      }
+    });
+
+    // 3. Reset Password After OTP Verification
+    app.post("/api/auth/forgot-password/reset", async (req, res) => {
+        try {
+            const { role, channel, contact, otp, newPassword } = req.body;
+            const Model = getModelByRole(role);
+
+            if (!Model || !contact || !otp || !newPassword) {
+                return res.status(400).json({ message: "All fields are required to reset password." });
+            }
+
+            if (String(newPassword).length < 6) {
+                return res.status(400).json({ message: "Password must be at least 6 characters long." });
+            }
+
+            const cleanContact = String(contact).trim();
+            const query =
+            channel === "email"
+            ? { email: cleanContact.toLowerCase() }
+            : { phone: cleanContact.replace(/\D/g, "") };
+
+            const user = await Model.findOne(query);
+            if (!user || !user.resetOtpHash || !user.resetOtpExpiry) {
+                return res.status(400).json({ message: "OTP session is invalid or expired. Please start again." });
+            }
+
+            if (new Date() > new Date(user.resetOtpExpiry)) {
+                user.resetOtpHash = undefined;
+                user.resetOtpExpiry = undefined;
+                user.resetOtpAttempts = 0;
+                await user.save();
+                return res.status(400).json({ message: "OTP has expired. Please request a new OTP." });
+            }
+
+            if (user.resetOtpAttempts >= 5) {
+                return res.status(429).json({
+                    message: "Too many incorrect OTP attempts. Please request a new OTP.",
+                });
+            }
+
+            const incomingHash = hashOtpValue(String(otp).trim());
+            if (incomingHash !== user.resetOtpHash) {
+                user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1;
+                await user.save();
+                return res.status(400).json({ message: "Invalid OTP. Password was not changed." });
+            }
+
+            const salt = await bcrypt.genSalt(10);
+            user.password = await bcrypt.hash(String(newPassword), salt);
+            user.resetOtpHash = undefined;
+            user.resetOtpExpiry = undefined;
+            user.resetOtpAttempts = 0;
+
+            await user.save();
+
+            return res.status(200).json({
+                message: "Password updated successfully! You can now log in with your new password.",
+              });
+            } catch (err) {
+                console.error("Forgot Password Reset Error:", err);
+                return res.status(500).json({ message: "Failed to reset password." });
+            
+            }
+        });
 
 
 

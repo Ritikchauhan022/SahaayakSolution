@@ -28,6 +28,9 @@ const ChefSchema = new mongoose.Schema({
     isAvailable: { type: Boolean, default: false }, // yha false kr diya kyuki refres ya login krne per Active Profile apne aap na dheke bina Require New Job btn per click kiye 
 
     avatarPath: { type: String }, // Uploaded photo path
+    resetOtpHash: { type: String },
+    resetOtpExpiry: { type: Date },
+    resetOtpAttempts: { type: Number, default: 0 }
     }, {timestamps: true});
 
     module.exports = mongoose.model('Chef', ChefSchema);
