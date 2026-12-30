@@ -48,15 +48,30 @@ const upload = multer({
     limits: { fileSize: 10 * 1024 * 1024 } // Iska matlab 10MB ki limit  
 }); 
 
+const ALLOWED_FRONTEND_ORIGINS = [
+    "http://localhost:3000",
+    "https://sahaayaksolution.in",
+    "https://www.sahaayaksolution.in",
+    "https://sahaayak-frontend.vercel.app"
+ ];
+
+ function resolveSafeFrontendOrigin(candidateOrigin) {
+    const cleaned = String(candidateOrigin || "").trim().replace(/\/+$/, "");
+    if (ALLOWED_FRONTEND_ORIGINS.includes(cleaned)) {
+        return cleaned;
+    }
+    const envUrl = String(process.env.FRONTEND_URL || "").trim().replace(/\/+$/, "");
+    if (envUrl && ALLOWED_FRONTEND_ORIGINS.includes(envUrl)) {
+        return envUrl;
+    }
+    return "https://sahaayaksolution.in";
+ }
 
 
 const io = new Server(server, {
     cors: {
         // Isse Vercel aur tumhara apna laptop dono allow ho jayenge
-        origin: [ "https://sahaayaksolution.in",
-            "https://www.sahaayaksolution.in",
-            "https://sahaayak-frontend.vercel.app", 
-            "http://localhost:3000"],
+        origin: ALLOWED_FRONTEND_ORIGINS,
         // origin: "*", // Live hone par ye sabse safe hai testing ke liye
         methods: ["GET", "POST", "PATCH", "PUT"]
     }
@@ -642,7 +657,7 @@ app.get('/api/status', (req, res) => {
  // 1. PayU Init Route (Hash Generate karke Frontend ko bhejna)
  app.post("/api/payment/payu-init", async (req, res) => {
     try {
-        const { amount, chefId, ownerId, phone, email, name } = req.body;
+        const { amount, chefId, ownerId, phone, email, name, clientOrigin } = req.body;
 
         if (!chefId) {
            return res.status(400).json({ message: "Chef ID is missing." });
@@ -652,9 +667,11 @@ app.get('/api/status', (req, res) => {
         const productinfo = `UnlockChef_${chefId}`;
         const amtStr = Number(amount).toFixed(2);
 
+        const returnOrigin = resolveSafeFrontendOrigin(clientOrigin || req.headers.origin);
+
         const udf1 = chefId;
         const udf2 = ownerId || "";
-        const udf3 = "";
+        const udf3 = returnOrigin;
         const udf4 = "";
         const udf5 = "";
 
@@ -679,7 +696,8 @@ app.get('/api/status', (req, res) => {
             furl,
             actionUrl: PAYU_ACTION_URL,
             udf1,
-            udf2
+            udf2,
+            udf3
         });
 
     }catch (error) {
@@ -692,10 +710,48 @@ app.get('/api/status', (req, res) => {
  app.post("/api/payment/payu-verify", async (req, res) => {
     try {
         console.log("PayU Response Received:", req.body);
-        const { status, txnid, amount, productinfo, firstname, email, phone, udf1, udf2 } = req.body;
+        const { status, txnid, amount, productinfo, firstname, email, phone, udf1, udf2, udf3, udf4, udf5, hash: receivedHash, additionalCharges } = req.body;
 
         const chefId = udf1;
         const ownerId = udf2;
+        const returnBaseUrl = resolveSafeFrontendOrigin(udf3);
+
+        // PayU Reverse Hash Verification
+        if (PAYU_SALT && PAYU_KEY && receivedHash) {
+           const reverseHashString = additionalCharges
+             ? `${additionalCharges}|${PAYU_SALT}|${status}||||||${udf5 || ""}|${udf4 || ""}|${udf3 || ""}|${udf2 || ""}|${udf1 || ""}|${email || ""}|${firstname || ""}|${productinfo || ""}|${amount || ""}|${txnid || ""}|${PAYU_KEY}`
+             : `${PAYU_SALT}|${status}||||||${udf5 || ""}|${udf4 || ""}|${udf3 || ""}|${udf2 || ""}|${udf1 || ""}|${email || ""}|${firstname || ""}|${productinfo || ""}|${amount || ""}|${txnid || ""}|${PAYU_KEY}`;
+           const calculatedHash = crypto.createHash("sha512").update(reverseHashString).digest("hex");
+           console.log("PayU Debug:", {
+               status,
+               txnid,
+               amount,
+               productinfo,
+               firstname,
+               email,
+               additionalCharges,
+               udf1,
+               udf2,
+               udf3,
+               udf4,
+               udf5,
+               receivedHash,
+               calculatedHash,
+           });
+           const isHashValid =
+           calculatedHash.length === String(receivedHash).length &&
+           crypto.timingSafeEqual(
+            Buffer.from(calculatedHash, "utf8"),
+            Buffer.from(String(receivedHash).toLowerCase(), "utf8")
+        ); 
+
+    if (!isHashValid) {
+        console.error("PayU Hash Verification Failed for txnid:", txnid);
+        return res.redirect(`${returnBaseUrl}/professionals/owner?payment=failed`);
+    }
+} else if (!PAYU_SALT) {
+    console.warn("PAYU_SALT missing; skipping reverse hash check in local/dev.");
+}
 
         if (status === "success") {
             console.log("PayU Payment Successful for Chef:", chefId);
@@ -708,10 +764,20 @@ app.get('/api/status', (req, res) => {
             }
 
             if (Object.keys(query).length > 0) {
-                const updatedOwner = await Owner.findOneAndUpdate(
+                const existingOwner = await Owner.findOne(query).select("unlockedChefs");
+                const alreadyUnlocked = Array.isArray(existingOwner?.unlockedChefs) &&
+                existingOwner.unlockedChefs.some((entry) => {
+                    if (!entry) return false;
+                    if (typeof entry === "string") return entry === String(chefId);
+                    return String(entry.chefId || entry.id || "") === String(chefId);
+                });
+
+                const updatedOwner = alreadyUnlocked
+                ? existingOwner
+                : await Owner.findOneAndUpdate(
                     query,
                     {
-                        $addToSet: {
+                        $push: {
                             unlockedChefs: {
                                 chefId: chefId, 
                                 unlockedAt: new Date()
@@ -727,10 +793,10 @@ app.get('/api/status', (req, res) => {
                 }
             }
             
-            return res.redirect(`https://sahaayaksolution.in/professionals/owner?payment=success&chefId=${chefId}`);
+            return res.redirect(`${returnBaseUrl}/professionals/owner?payment=success&chefId=${encodeURIComponent(chefId || "")}`);
         } else {
             console.log("PayU Payment Failed or Cancelled");
-            return res.redirect(`https://sahaayaksolution.in/professionals/owner?payment=failed`);
+            return res.redirect(`${returnBaseUrl}/professionals/owner?payment=failed`);
         }
 
     } catch (error) {
@@ -772,7 +838,7 @@ await otpTransporter.sendMail({
     to: toEmail,
     subject: "Sahaayak Solution - Password Reset OTP",
     text: `Your OTP to reset your ${role} account password is ${otp}. It is valid for 10 minutes. Do not share this OTP with anyone.`,
-  })
+  });
 }
 
 function formatIndianPhone(phone) {

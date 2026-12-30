@@ -1,9 +1,27 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import  "./App.css";
 
 const LegalPage = ({title, content}) => {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+
+    const fromPayment = searchParams.get("from") === "payment";
+    const chefId =
+    searchParams.get("chefId") ||
+    localStorage.getItem("pendingPaymentChefId") ||
+    "";
+    
+    const handleBack = () => {
+        if (fromPayment && chefId) {
+            navigate(`/professionals/owner?reopenPaymentChefId=${encodeURIComponent(chefId)}`);
+        } else if (fromPayment) {
+            navigate("/professionals/owner");
+        } else {
+            navigate("/");
+        }
+    };
+
 
  // 👇 YE FUNCTION TEXT KO BOLD KAREGA
     const formatContent = (text) => {
@@ -32,8 +50,8 @@ const LegalPage = ({title, content}) => {
  return (
         <div className="legal-container">
             <div className="legal-content-wrapper">
-            <button className="footer-back-btn" onClick={() => navigate('/')}>
-             ← Back to Home
+            <button className="footer-back-btn" onClick={handleBack}>
+             {fromPayment ? "← Back to Payment" : "← Back to Home"}
             </button>
         <h1 className="legal-title">{title}</h1>
         <div className="legal-card">

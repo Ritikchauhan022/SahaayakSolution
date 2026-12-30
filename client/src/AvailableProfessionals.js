@@ -83,7 +83,7 @@ const [highlightedChefId, setHighlightedChefId] = useState(null);
     const roles = ["all", "Chef", "Helper"];
 
     // Purana useMemo wala experience hata do aur ye likho:
-    const experience = ["all", "0-1 years", "2-3 years", "4+ years"];
+    const experience = ["all", "Fresher", "0-1 years", "2-3 years", "4+ years"];
 
     const locations = useMemo(() => {
         // professionals array check taaki map crash na ho
@@ -115,52 +115,59 @@ const [highlightedChefId, setHighlightedChefId] = useState(null);
     });
 
     // 2. Payment success hone par unlocked chef ke card par auto-scroll aur highlight
+    // 2. Payment success hone par unlocked chef ke card par auto-scroll aur highlight
     useEffect(() => {
         if (paymentStatus === "success" && unlockedChefIdFromUrl) {
-            setHighlightedChefId(String(unlockedChefIdFromUrl));
+            const targetId = String(unlockedChefIdFromUrl).trim();
+            setHighlightedChefId(targetId);
 
             const timer = setTimeout(() => {
-                const targetEl = document.getElementById(`chef-card-${unlockedChefIdFromUrl}`);
+                const targetEl = document.getElementById(`chef-card-${targetId}`);
                 if (targetEl) {
                     targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
                 }
-
-            }, 300);
+            }, 400);
 
             const highlightTimer = setTimeout(() => {
                 setHighlightedChefId(null);
-           }, 5000);
+            }, 9500);
 
-           return () => {
-            clearTimeout(timer);
-            clearTimeout(highlightTimer);
-           };
+            return () => {
+                clearTimeout(timer);
+                clearTimeout(highlightTimer);
+            };
         }
-    }, [paymentStatus, unlockedChefIdFromUrl, filteredProfessionals.length]);
+    }, [paymentStatus, unlockedChefIdFromUrl, professionals.length]);
 
     const isContactUnlocked = (professionalId) => {
     if (!unlockedContacts || !Array.isArray(unlockedContacts)) return false;
+    const targetId = String(professionalId).trim();
 
-    return unlockedContacts.some(item => {
-        if (!item) return false;
+    const matched = unlockedContacts.some((item) => {
+            if (!item) return false;
 
         // 1. Agar item object hai, toh saari possible keys check karo
         if (typeof item === 'object') {
             // Hum 'chefId' dhoondenge, agar wo nahi hai toh 'id' dhoondenge
-            const idInList = item.chefId || item.id;
+            const idInList = (item.chefId?._id || item.chefId) || item.id || item._id;
+            return idInList && String(idInList).trim() === targetId;
             
-            // Debugging ke liye (sirf Manu ke liye check karne ke liye)
-            if (String(professionalId).includes("manu_ki_id")) { // Idhar manu ki asli ID daal ke check kar sakte ho
-                 console.log("Checking Match:", idInList, "with", professionalId);
-            }
+           }
 
-            return idInList && String(idInList) === String(professionalId);
+            return String(item).trim() === targetId;
+        });
+
+        if (paymentStatus === "success" && unlockedChefIdFromUrl && String(unlockedChefIdFromUrl).trim() === targetId) {
+            console.log("Unlock Check Debug:", {
+                targetId,
+                matched,
+                unlockedContacts,
+            });
         }
 
-        // 2. Agar item sirf string hai (purana format)
-        return String(item) === String(professionalId);
-    });
-};
+        return matched;
+    };
+
     const isCurrentChef = (professionalId) => {
         // Sirf tab true hona chahiye jab viewerType 'chef' ho AUR ID match kare
         return viewerType === "chef" && currentChefId && String(currentChefId) === String(professionalId);

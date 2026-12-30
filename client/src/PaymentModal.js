@@ -19,19 +19,42 @@ const PaymentModal = ({professional, onClose, onPaymentSuccess}) => {
     const [paymentStep, setPaymentStep] = useState("details"); // details | processing | success | error
     const [error, setError] = useState(null);
 
+    const chefId = professional?._id || professional?.id || "";
+    
+    const termsUrl = chefId
+    ? `/terms-conditions?from=payment&chefId=${encodeURIComponent(chefId)}`
+    : "/terms-conditions";
+    const refundUrl = chefId
+    ? `/refund-policy?from=payment&chefId=${encodeURIComponent(chefId)}`
+    : "/refund-policy";
+
+    const handlePolicyClick = () => {
+        if (chefId) {
+            localStorage.setItem("pendingPaymentChefId", String(chefId));
+        }
+    };
+
     const handlePayment = async () => {
         setError(null);
         setPaymentStep("processing");
 
         try {
-          const rawUser = JSON.parse(localStorage.getItem("user"));
+            let rawUser = null;
+         try {
+          const storedUser = localStorage.getItem("user");
+          rawUser = storedUser ? JSON.parse(storedUser) : null;
+        } catch (storageErr) {
+          console.warn("Invalid user JSON in localStorage:", storageErr);
+          rawUser = null;
+         }
           const userObj = rawUser?.data || rawUser || {};
 
           const currentOwnerId = userObj?._id || userObj?.id || "";
           const ownerName = userObj?.ownerName || userObj?.name || userObj?.fullName || "Bakery Owner";
           const ownerEmail = userObj?.email || "owner@sahaayaksolution.in";
           const ownerPhone = userObj?.phone || "";
-          const chefId = professional?._id || professional?.id;
+          const clientOrigin = typeof window !== "undefined" ? window.location.origin : "";
+        //   const chefId = professional?._id || professional?.id;(ye band kr di yha se ese uper bhej diya line 22 me taki handlePayment ke alva pura PaymentModel.js code ese use kr sake )
 
           if (!chefId) {
             setError("Professional ID missing. Please try again.");
@@ -47,6 +70,7 @@ const PaymentModal = ({professional, onClose, onPaymentSuccess}) => {
             name: ownerName,
             email: ownerEmail,
             phone: ownerPhone,
+            clientOrigin,
           });
 
         const payuActionUrl = data.actionUrl || "https://secure.payu.in/_payment";
@@ -70,7 +94,7 @@ const PaymentModal = ({professional, onClose, onPaymentSuccess}) => {
             hash: data.hash,
             udf1: data.udf1 || "",
             udf2: data.udf2 || "",
-            udf3: "",
+            udf3: data.udf3 || clientOrigin || "",
             udf4: "",
             udf5: "",
         };
@@ -97,7 +121,7 @@ const PaymentModal = ({professional, onClose, onPaymentSuccess}) => {
 
 
 // Ye logic mene ChefDashboard.js me bi add kr rkha hai or ab yha per bhi 
-const formattedSalary = professional.hourlyRate
+const formattedSalary = professional?.hourlyRate
 ? Number(String(professional.hourlyRate).replace(/[^0-9.-]+/g, "")).toLocaleString('en-IN')
 : "TBD";
 
@@ -124,33 +148,38 @@ return (
             {/* Professional Card */}
             <div className="pm-card">
                 <div className="pm-profile">
-                    {professional.avatar ? (
+                    {professional?.avatar ? (
                     <img
                        src={professional.avatar}
-                       alt={professional.name}
+                       alt={professional?.name || "Professional"}
                        className="pm-avatar"
-                       onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }}
+                       onError={(e) => { 
+                        e.target.style.display = 'none';
+                        if (e.target.nextSibling) {
+                             e.target.nextSibling.style.display = 'flex'; 
+                            }
+                       }}
                     />
                     ) : null}
 
                     <div
                     className="pm-avatar-fallback"
-                    style={{ display: professional.avatar ? 'none' : 'flex', backgroundColor: getAvatarColor(professional.name)
+                    style={{ display: professional?.avatar ? 'none' : 'flex', backgroundColor: getAvatarColor(professional?.name)
                         }}
                     >
-                    {getInitials(professional.name)}
+                    {getInitials(professional?.name)}
                         </div>
                     {/* Is div ko class di hai taaki alignment sahi rahe */}
                     <div className="pm-meta-info">
-                        <h3>{professional.name}</h3>
-                        <p className="pm-role-text">{professional.role}</p>
+                        <h3>{professional?.name}</h3>
+                        <p className="pm-role-text">{professional?.role}</p>
 
                         <div className="pm-stats-row">
                             <span className="pm-rating">
-                                <FaStar size={12}/> {professional.rating}
+                                <FaStar size={12}/> {professional?.rating}
                             </span>
                             <span>
-                                <FaMapMarkerAlt size={12}/> {professional.location}
+                                <FaMapMarkerAlt size={12}/> {professional?.location}
                             </span>
                             <span>
                                 <FaRupeeSign size={12}/>{formattedSalary}/mo (Fee)
@@ -161,7 +190,7 @@ return (
 
                 {/* Skills section ko profile ke niche rakho card ke andar hi */}
                 <div className="pm-skills">
-                    {professional.skills && professional.skills.map((skill, i) => (
+                    {professional?.skills && professional.skills.map((skill, i) => (
                         <span key={i} className="pm-badge">{skill}</span>
                     ))}
                 </div>
@@ -205,7 +234,7 @@ return (
                 marginTop: '12px',
                 lineHeight: '1.4'
                 }}>
-                    By proceeding, you agree to our{" "} <a href="/terms-conditions" target="_blank" rel="noreferrer" style={{color: '#007bff'}}>Terms</a>{" "}&{" "}<a href="/refund-policy" target="_blank" rel="noreferrer" style={{color: '#007bff'}}>Refund Policy</a>. Access fee is non-refundable once unlocked.
+                    By proceeding, you agree to our{" "} <a href={termsUrl} target="_blank" rel="noreferrer" onClick={handlePolicyClick} style={{color: '#007bff'}}>Terms</a>{" "}&amp;{" "}<a href={refundUrl} target="_blank" rel="noreferrer" onClick={handlePolicyClick} style={{color: '#007bff'}}>Refund Policy</a>. Access fee is non-refundable once unlocked.
                 </p>
             </>
            )}

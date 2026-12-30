@@ -1,5 +1,4 @@
-import React, {useState} from "react";
-import { useEffect } from "react";
+import React, { useState, useEffect, useRef} from "react";
 import { useLocation } from 'react-router-dom';
 import './App.css';
 import { BrowserRouter as Router, Routes, Route, useNavigate, isCookie } from 'react-router-dom';
@@ -60,6 +59,7 @@ function AppRoutes() {
   }, [location.pathname]);
 
   const [selectedProfessional, setSelectedProfessional] = useState(null);
+  const reopenedChefRef = useRef(null);
 
 // ----------------------------------------------------
 // OwnerDashboard ke liye Prop Handlers
@@ -69,6 +69,7 @@ const handleOwnerLogout = () => {
   // 1. Browser ki memory saaf karo
   localStorage.removeItem("userPhone"); // Phone hatao
   localStorage.removeItem("userType");  // Type hatao
+  localStorage.removeItem("user");      // Saved user session bhi hatao
   // 2. React ki state saaf karo (Purana data hatane ke liye)
   setCurrentOwnerProfile(initialOwnerData); // State khali karo Zaruri
   // Log out ka logic: state clear krna, token htana, etc
@@ -221,12 +222,80 @@ return () => {
 };
 }, []);
 
+// es useEffect se PaymentModel page per jo Terms or Refound Policy link hai un per click krne ke baad Back to Payment Button per click krne per us chef ke page per jata hai jis se bo aaya tha 
+ useEffect(() => {
+ if (location.pathname !== "/professionals/owner") return;
+ if (!Array.isArray(allChefs) || allChefs.length === 0) return;
 
-useEffect(()=> {
+ const params = new URLSearchParams(location.search);
+ const targetChefId = params.get("reopenPaymentChefId") || localStorage.getItem("pendingPaymentChefId");
+
+ if (!targetChefId) return;
+
+ const matchedChef = allChefs.find(
+  (chef) => String(chef._id || chef.id) === String(targetChefId)
+);
+
+if (matchedChef) {
+  const matchedId = String(matchedChef._id || matchedChef.id);
+  if (reopenedChefRef.current === matchedId) return;
+  reopenedChefRef.current = matchedId;
+  let parsedSkills = [];
+  if (Array.isArray(matchedChef.skills)) {
+    parsedSkills = matchedChef.skills;
+} else if (typeof matchedChef.skills === "string") {
+  try {
+    parsedSkills = JSON.parse(matchedChef.skills || "[]");
+} catch {
+  parsedSkills = [];
+  }
+ }
+
+ const mappedChef = {
+  id: matchedChef._id || matchedChef.id,
+  _id: matchedChef._id || matchedChef.id,
+  name: matchedChef.fullName || matchedChef.name || "Unknown",
+  role: matchedChef.specialty || "Bakery Chef",
+  experience: matchedChef.experience || "Fresh",
+  rating: matchedChef.rating || 4.5,
+  location: matchedChef.city || matchedChef.location || "N/A",
+  hourlyRate: matchedChef.salaryExpectation || "0",
+  skills: parsedSkills,
+  avatar:
+  matchedChef.avatarPath && matchedChef.avatarPath.includes("cloudinary.com")
+  ? matchedChef.avatarPath
+  : matchedChef.avatarPath
+  ? `${API_BASE_URL}/${matchedChef.avatarPath.replace(/\\/g, "/")}`
+  : null,
+  bio: matchedChef.bio || "No bio added",
+  phone: matchedChef.phone || "No Phone",
+  email: matchedChef.email || "No Email",
+  isAvailable: matchedChef.isAvailable,
+  availability: "Immediate",
+ };
+
+ setSelectedProfessional(mappedChef);
+ localStorage.removeItem("pendingPaymentChefId");
+ navigate("/professionals/owner", { replace: true });
+ }
+}, [location.pathname, location.search, allChefs, navigate]);
+
+
 const syncLoggedInUser = async () => {
 // 1. चेक करें कि क्या LocalStorage में फ़ोन नंबर है
-const savedPhone = localStorage.getItem("userPhone");
+let savedPhone = localStorage.getItem("userPhone");
 const savedType = localStorage.getItem("userType");
+
+if (!savedPhone || savedPhone === "undefined" || savedPhone === "null") {
+  try {
+    const rawUser = localStorage.getItem("user");
+    const parsedUser = rawUser ? JSON.parse(rawUser) : null;
+    const userObj = parsedUser?.data || parsedUser || null;
+    savedPhone = userObj?.phone || userObj?.email || "";
+  } catch {
+    savedPhone = "";
+  }
+}
 
 /// सुधार: अगर फोन नंबर मौजूद नहीं है, तो रिक्वेस्ट मत भेजो
 if (!savedPhone || savedPhone === "undefined" || savedPhone === null) {
@@ -239,14 +308,14 @@ try{
   // बैकएंड से इस फोन नंबर की प्रोफाइल मंगवाएं yani बैकएंड से डेटा मंगवाएं
   // नोट: हमने 'contactEmail' में फोन सेव किया था, तो वही पैरामीटर भेजेंगे
   // Naya Universal Route call karein (Ek hi call mein kaam khatam)<- ye logic use ho rha hai ab
-  const response = await fetch(`${API_BASE_URL}/api/user/sync/${savedPhone}`);
+  const response = await fetch(`${API_BASE_URL}/api/user/sync/${encodeURIComponent(savedPhone)}`);
   // यहाँ हमने update वाला ही route use कर लिया क्योंकि वो एक Chef का डेटा देता है
 
   // अगर रिस्पॉन्स OK है, तभी डेटा प्रोसेस करें
   if (response.ok) {
     const result = await response.json();
     // result.type aur result.data backend se aa rahe hain
-    handleLoginSuccess(result.data, result.type);
+    handleLoginSuccess(result.data, result.type || savedType || "chef");
     
   }
   }catch (err) {
@@ -256,8 +325,34 @@ try{
   }
   };
  
+useEffect(()=> {
   syncLoggedInUser();
 }, []); // खाली ऐरे मतलब यह सिर्फ पेज लोड/रिफ्रेश पर चलेगा
+
+// re-sync karne wala useEffect
+useEffect(() => {
+  const params = new URLSearchParams(location.search);
+  const paymentParam = params.get("payment");
+  const chefIdParam = params.get("chefId");
+
+  if (paymentParam === "success") {
+    syncLoggedInUser();
+
+    const cleanupTimer = setTimeout(() => {
+      const freshParams = new URLSearchParams(window.location.search);
+      freshParams.delete("payment");
+      freshParams.delete("chefId");
+      const nextSearch = freshParams.toString();
+      navigate(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
+    }, 9000);
+
+    return () => clearTimeout(cleanupTimer);
+  }
+
+  if (paymentParam === "failed" && chefIdParam) {
+    console.warn("Payment failed for chefId:", chefIdParam);
+  }
+}, [location.pathname, location.search, navigate]);
 
 const initialOwnerData = {
 businessName: "", // OwnerInformation: bakeryName
@@ -268,6 +363,7 @@ location: "",
 bakeryWork: "",
 yearEstablished: "",
 profilePic: null, // Dummy link htaya or Null kiya mene  
+unlockedChefs: [],
 activeSubscription: true
 };
 
@@ -279,6 +375,7 @@ const handleChefLogout = () => {
   // 1. Browser ki memory saaf karo
   localStorage.removeItem("userPhone");
   localStorage.removeItem("userType");
+  localStorage.removeItem("user");      // Saved user session bhi hatao
   // 2. React ki state saaf karo (Purana data hatane ke liye)
   setCurrentChefProfile(initialChefData); // State khali karo 👈 Zaruri
   // Chef Logout ka logic: state clear krna, token htana, etc.
@@ -492,6 +589,7 @@ const finalSubmissionData = {
     phone: userData.phone,
     email: userData.email,
     location: userData.location || "Location not set",
+    unlockedChefs: userData.unlockedChefs || [],
 
     // फोटो पाथ को सही URL में बदलना
     profilePic: userData.profilePic && userData.profilePic.includes('cloudinary.com')
@@ -506,6 +604,12 @@ const finalSubmissionData = {
 
   // Taaki reload hone par bhi login bana rahe
   localStorage.setItem("userType", type);
+
+  // YAHAN ADD KARNA HAI: Phone ho toh phone, warna email save karo
+  const loginIdentifier = userData?.phone || userData?.email;
+  if (loginIdentifier) {
+    localStorage.setItem("userPhone", loginIdentifier);
+  }
  
 };
 
@@ -789,7 +893,10 @@ const shouldShowFooter = footerPages.includes(location.pathname);
         professional={selectedProfessional}
         ownerPhone={currentOwnerProfile.phone} // Ye ensure karo ki phone ja raha hai
         ownerId={currentOwnerProfile._id}     // Ye bhi add kar do safety ke liye
-        onClose={() => setSelectedProfessional(null)}
+        onClose={() => {
+          reopenedChefRef.current = null;
+          setSelectedProfessional(null);
+        }}
         onPaymentSuccess={syncUnlockedStatus}/>
       )}
       </>

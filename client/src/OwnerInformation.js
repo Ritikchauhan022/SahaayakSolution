@@ -240,7 +240,7 @@ export default function OwnerInformation({
                     <label>Phone</label>
                     <input type="text" name="phone" autoComplete="off"  value={formData.phone}
                     onChange={handleChange}
-                    placeholder=""
+                    placeholder="Enter phone number"
                     required />
                  </div>
 
@@ -249,7 +249,7 @@ export default function OwnerInformation({
                     <div className="password-wrapper">
                     <input type={showPassword ? "text" : "password"} name="password" autoComplete="off"  value={formData.password || ""}
                     onChange={handleChange}
-                    placeholder={finalIsEditing ? "Enter new password" : "Create a password"}
+                    placeholder={finalIsEditing ? "Enter new password" : "Create a password (min 6 characters"}
                     required={!finalIsEditing} // Naye account ke liye required
                     />
                     

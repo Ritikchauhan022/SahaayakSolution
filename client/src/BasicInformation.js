@@ -56,9 +56,8 @@ const getInitials = (name) => {
     const [showPassword, setShowPassword] = useState(false);
 
     const suggestedSkills = [
-    "French Pastries", "Wedding Cakes", "Artisan Breads", "Sourdough", "Croissants",
-    "Pizza Dough", "Cookies", "Muffins", "Danish Pastries", "Chocolate Work",
-    "Sugar Art", "Cake Decoration", "Bread Making", "Customer Service", "Inventory Management"
+    "All Rounder", "Cookies", "Cake-Pastry", "Khamir", "Cross",
+    "Puff khari", "Millets cookies", "Fresher",
     ];
 
     useEffect(() => {
@@ -334,6 +333,7 @@ const getInitials = (name) => {
                             <select name="experience" value={formData.experience}
                             onChange={handleChange} required>
                                 <option value="">Select experience</option>
+                                <option value="Fresher">Fresher</option>
                                 <option value="0-1 years">0-1 years</option>
                                 <option value="2-3 years">2-3 years</option>
                                 <option value="4+ years">4+ years</option>
