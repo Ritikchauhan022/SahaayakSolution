@@ -115,7 +115,6 @@ const [highlightedChefId, setHighlightedChefId] = useState(null);
     });
 
     // 2. Payment success hone par unlocked chef ke card par auto-scroll aur highlight
-    // 2. Payment success hone par unlocked chef ke card par auto-scroll aur highlight
     useEffect(() => {
         if (paymentStatus === "success" && unlockedChefIdFromUrl) {
             const targetId = String(unlockedChefIdFromUrl).trim();
@@ -128,22 +127,25 @@ const [highlightedChefId, setHighlightedChefId] = useState(null);
                 }
             }, 400);
 
-            const highlightTimer = setTimeout(() => {
-                setHighlightedChefId(null);
-            }, 9500);
-
-            return () => {
-                clearTimeout(timer);
-                clearTimeout(highlightTimer);
-            };
+             return () => clearTimeout(timer);
         }
     }, [paymentStatus, unlockedChefIdFromUrl, professionals.length]);
+
+     // Alag se fixed timer: Jab bhi highlightedChefId set ho, theek 9 second baad apne aap hat jaye
+     useEffect(() => {
+        if (!highlightedChefId) return;
+        const clearHighlight = setTimeout(() => {
+            setHighlightedChefId(null);
+        }, 9000);
+         return () => clearTimeout(clearHighlight);
+    }, [highlightedChefId]);
+
 
     const isContactUnlocked = (professionalId) => {
     if (!unlockedContacts || !Array.isArray(unlockedContacts)) return false;
     const targetId = String(professionalId).trim();
 
-    const matched = unlockedContacts.some((item) => {
+    return unlockedContacts.some((item) => {
             if (!item) return false;
 
         // 1. Agar item object hai, toh saari possible keys check karo
@@ -156,17 +158,7 @@ const [highlightedChefId, setHighlightedChefId] = useState(null);
 
             return String(item).trim() === targetId;
         });
-
-        if (paymentStatus === "success" && unlockedChefIdFromUrl && String(unlockedChefIdFromUrl).trim() === targetId) {
-            console.log("Unlock Check Debug:", {
-                targetId,
-                matched,
-                unlockedContacts,
-            });
-        }
-
-        return matched;
-    };
+     };
 
     const isCurrentChef = (professionalId) => {
         // Sirf tab true hona chahiye jab viewerType 'chef' ho AUR ID match kare

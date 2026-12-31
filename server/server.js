@@ -709,7 +709,6 @@ app.get('/api/status', (req, res) => {
  // 2. PayU Verify & Callback Route
  app.post("/api/payment/payu-verify", async (req, res) => {
     try {
-        console.log("PayU Response Received:", req.body);
         const { status, txnid, amount, productinfo, firstname, email, phone, udf1, udf2, udf3, udf4, udf5, hash: receivedHash, additionalCharges } = req.body;
 
         const chefId = udf1;
@@ -722,22 +721,6 @@ app.get('/api/status', (req, res) => {
              ? `${additionalCharges}|${PAYU_SALT}|${status}||||||${udf5 || ""}|${udf4 || ""}|${udf3 || ""}|${udf2 || ""}|${udf1 || ""}|${email || ""}|${firstname || ""}|${productinfo || ""}|${amount || ""}|${txnid || ""}|${PAYU_KEY}`
              : `${PAYU_SALT}|${status}||||||${udf5 || ""}|${udf4 || ""}|${udf3 || ""}|${udf2 || ""}|${udf1 || ""}|${email || ""}|${firstname || ""}|${productinfo || ""}|${amount || ""}|${txnid || ""}|${PAYU_KEY}`;
            const calculatedHash = crypto.createHash("sha512").update(reverseHashString).digest("hex");
-           console.log("PayU Debug:", {
-               status,
-               txnid,
-               amount,
-               productinfo,
-               firstname,
-               email,
-               additionalCharges,
-               udf1,
-               udf2,
-               udf3,
-               udf4,
-               udf5,
-               receivedHash,
-               calculatedHash,
-           });
            const isHashValid =
            calculatedHash.length === String(receivedHash).length &&
            crypto.timingSafeEqual(
@@ -789,7 +772,6 @@ app.get('/api/status', (req, res) => {
 
                 if (updatedOwner) {
                     console.log("Owner unlocked chef successfully via PayU!");
-                    console.log("Updated Owner:", updatedOwner?.unlockedChefs);
                 }
             }
             
